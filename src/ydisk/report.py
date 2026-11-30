@@ -1,6 +1,7 @@
 """The message every run ends with, so nobody deletes Yandex while files exist only there."""
 
 import json
+import os
 from collections import Counter
 from pathlib import Path
 
@@ -8,9 +9,11 @@ from ydisk.choices import CHOICES_CSV, ignored
 from ydisk.inventory import YFile, read_files_csv
 from ydisk.matching import REVIEW_STATUSES, read_decisions, read_matches, uncertain_rows
 from ydisk.paths import drive_exclusion
+from ydisk.space import human
 from ydisk.state import DOWNLOAD_FAILED, Ledger
 
 REMAINING_STATUSES = ("uncertain", "unplayable", "dateless", "failed", "conflict", "excluded")
+UNLIMITED_JSON = "yandex/unlimited.json"
 
 
 def _listed(out: Path) -> list[YFile]:
@@ -88,6 +91,26 @@ def listed_counts(bring_over: list[YFile], rows: dict[str, dict], ledger: Ledger
     return shown + review_counts(rows, ledger)
 
 
+def save_unlimited_size(out: Path, size: int) -> None:
+    """What Yandex's Unlimited area held when list ran. The API can't list that area, so without this the
+    end message would call the move done while photos are still there."""
+    path = out / UNLIMITED_JSON
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps({"photounlim_size": size}))
+    os.replace(tmp, path)
+
+
+def _unlimited_note(out: Path) -> str:
+    """Nothing when the last list found the area empty, or was made by a ydisk that didn't save it."""
+    path = out / UNLIMITED_JSON
+    size = json.loads(path.read_text(encoding="utf-8"))["photounlim_size"] if path.exists() else 0
+    if not size:
+        return ""
+    return (f"\nYandex also keeps {human(size)} of unlimited photo uploads, which ydisk can't list. Don't delete "
+            f"the Yandex account until they are moved out and brought over (see \"Unlimited photo uploads\" "
+            f"in the README).")
+
+
 class SummaryError(Exception):
     pass
 
@@ -163,7 +186,7 @@ def end_of_run(out: Path, ledger: Ledger, not_uploaded: int | None = None, not_t
     return final_message(listed_counts(bring_over, rows, ledger), out / "photos/uncertain.csv",
                          out / "drive/conflicts.csv", pending_count(bring_over, ledger), unmatched_count(listed, rows),
                          not_uploaded, not_there, out / NOT_UPLOADED_CSV, ignored=len(left),
-                         choices_csv=out / CHOICES_CSV)
+                         choices_csv=out / CHOICES_CSV) + _unlimited_note(out)
 
 
 def _all_done(counts: Counter, not_uploaded: int | None, not_there: int, uploads_csv: Path | None,

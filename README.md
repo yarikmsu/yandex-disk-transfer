@@ -109,6 +109,9 @@ steps, a report to review between them, and nothing changed until you ask.
    top-level folder. Even a large Disk takes only minutes. If two names on the Disk look the
    same but encode their letters differently (an old Mac writes ё as е plus a mark), it
    stops and names them: rename all but one of each on Yandex Disk, then list again.
+   Photos in Yandex's Unlimited area can't be listed (see "Unlimited photo uploads" below):
+   `list` saves how much is there, and while that isn't zero, `photos`, `drive` and `status`
+   end by saying so.
 5. **Match.** `./ydisk match --icloud-free 1.5T` (use your free iCloud space) compares
    the camera files with your library and writes:
    - `out/photos/matches.csv`: every camera file with its status and the reason

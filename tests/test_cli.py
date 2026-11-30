@@ -109,6 +109,42 @@ def test_listing_error_keeps_previous_csv(out, monkeypatch, capsys):
     assert "token" in capsys.readouterr().err
 
 
+def test_status_warns_of_unlimited_uploads_the_list_could_not_include(out, monkeypatch, capsys):
+    # Yandex's API can't list the Unlimited area, so "everything listed" says nothing about it
+    monkeypatch.setattr(cli, "make_client", lambda env: FakeClient([]))
+    assert run(out, "list") == 0
+    assert run(out, "status") == 0
+    printed = capsys.readouterr().out
+    assert "Everything listed is now in iCloud" in printed
+    assert "12.0 GB of unlimited photo uploads" in printed and "Don't delete the Yandex account" in printed
+
+
+def test_status_drops_the_warning_once_a_list_finds_no_unlimited_uploads(out, monkeypatch, capsys):
+    # They were moved into a normal folder, so the new list has them
+    assert run_with(out, monkeypatch, FakeClient([]), "list") == 0
+    none_left = {"used_space": 52 * 10**9, "total_space": 60 * 10**9, "photounlim_size": 0}
+    assert run_with(out, monkeypatch, FakeClient([], info=none_left), "list") == 0
+    capsys.readouterr()
+    assert run(out, "status") == 0
+    assert "unlimited" not in capsys.readouterr().out
+
+
+def test_list_stops_when_yandex_does_not_say_how_much_is_in_unlimited(out, monkeypatch, capsys):
+    write_files_csv(out / "yandex/files.csv", [DOC])
+    client = FakeClient([CAMERA_NEW, DOC])
+    def no_answer():
+        raise YandexError("Network problem talking to Yandex. Run ./ydisk list again.")
+    client.disk_info = no_answer
+    assert run_with(out, monkeypatch, client, "list") == 1
+    assert read_files_csv(out / "yandex/files.csv") == [DOC]
+    assert "Network problem" in capsys.readouterr().err
+
+
+def run_with(out, monkeypatch, client, *args):
+    monkeypatch.setattr(cli, "make_client", lambda env: client)
+    return run(out, *args)
+
+
 def test_match_without_list_says_run_list(out, capsys):
     assert run(out, "match") == 1
     assert "./ydisk list" in capsys.readouterr().err

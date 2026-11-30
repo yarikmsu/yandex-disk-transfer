@@ -19,7 +19,8 @@ from ydisk.drive_cmd import (NOT_THERE, DriveFolderError, drive_folder, folder_n
 from ydisk.inventory import (CAMERA_FOLDERS, YFile, read_files_csv, use_camera_folders, use_given_dates,
                              write_files_csv)
 from ydisk.matching import ReviewFileError, cross_duplicates, match_camera, read_matches, write_matches
-from ydisk.report import NOT_UPLOADED_CSV, SummaryError, current_matches, end_of_run, load_summary, with_review
+from ydisk.report import (NOT_UPLOADED_CSV, SummaryError, current_matches, end_of_run, load_summary,
+                          save_unlimited_size, with_review)
 from ydisk.photos_cmd import run_photos
 from ydisk.space import human, parse_size
 from ydisk.state import CHANGED, CHANGED_SINCE_MATCH, Ledger
@@ -88,7 +89,9 @@ def _mark_changed(out: Path, files) -> None:
 
 def cmd_list(args) -> int:
     try:
-        files = list(make_client(args.env).list_area("disk"))
+        client = make_client(args.env)
+        unlimited = client.disk_info().get("photounlim_size", 0)
+        files = list(client.list_area("disk"))
     except YandexError as e:
         print(f"{e}\nNothing was written; the previous list is unchanged.", file=sys.stderr)
         return 1
@@ -102,6 +105,7 @@ def cmd_list(args) -> int:
         return 1
     _mark_changed(args.out, files)
     write_files_csv(args.out / "yandex/files.csv", files)
+    save_unlimited_size(args.out, unlimited)
     totals = defaultdict(lambda: [0, 0])
     for f in files:
         top = f.path.split("/", 1)[0] if "/" in f.path else "(top level)"
