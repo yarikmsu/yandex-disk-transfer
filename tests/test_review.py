@@ -12,6 +12,7 @@ from PIL import Image
 
 from conftest import make_yfile
 from ydisk import review
+from ydisk.choices import write_choices
 from ydisk.inventory import write_files_csv
 from ydisk.library import ReviewItem
 from ydisk.matching import Match, read_decisions, write_decisions, write_matches
@@ -97,6 +98,35 @@ def test_load_rows_takes_only_uncertain_files(out):
     assert rows[0].lib is None  # no such item in the library any more
 
 
+def test_load_rows_leaves_out_a_file_left_on_yandex_by_choice(out):
+    # ./ydisk ignore: no command brings it over, and the end message doesn't ask to review it
+    write_choices(out, {B.key: "ignore"})
+    assert [row.file.key for row in review.load_rows(out, FakeLib())] == [A.key, C.key]
+
+
+def test_load_rows_leaves_out_a_file_changed_on_yandex_since_the_last_match(out):
+    # A decision would be about its old version, and the next match would drop it
+    write_files_csv(out / "yandex/files.csv", [dataclasses.replace(A, md5="a2"), B, C, NEW])
+    assert [row.file.key for row in review.load_rows(out, FakeLib())] == [B.key, C.key]
+
+
+def test_run_review_says_a_changed_file_waits_for_the_next_match(out, capsys):
+    write_files_csv(out / "yandex/files.csv", [dataclasses.replace(A, md5="a2"), B, C, NEW])
+    client = FakeClient()
+    assert review.run_review(out, client, FakeLib(), serve=lambda httpd: None, open_page=lambda url: None) == 0
+    assert sorted(client.calls) == sorted([B.key, C.key])
+    assert "1 files to review changed on Yandex Disk since the last match" in capsys.readouterr().out
+
+
+def test_run_review_with_only_changed_files_does_not_call_them_certain(out, capsys):
+    write_files_csv(out / "yandex/files.csv", [dataclasses.replace(f, md5=f.md5 + "2") for f in (A, B, C)] + [NEW])
+    served = []
+    assert review.run_review(out, FakeClient(), FakeLib(), serve=served.append, open_page=served.append) == 0
+    printed = capsys.readouterr().out
+    assert served == [] and "3 files to review changed on Yandex Disk since the last match" in printed
+    assert "no file is uncertain" not in printed
+
+
 def test_review_skips_a_video_already_in_photos_as_an_mp4(out, capsys):
     clip = make_yfile(path="Фотокамера/clip.mts", md5="video", size=900, kind="video")
     write_files_csv(out / "yandex/files.csv", [clip, B])
@@ -128,11 +158,18 @@ def test_review_shows_a_file_in_photos_that_changed_on_yandex_since(out, after_t
     assert [row.file.key for row in review.load_rows(out, FakeLib())] == [A.key, B.key, C.key]
 
 
+def match_a_by_its_bytes(out):
+    """a.jpg listed and matched with the checksum of b"aaaa", the bytes a library original is given."""
+    a = make_yfile(path="Фотокамера/Пляж/a.jpg", md5=MD5_OF_AAAA_BYTES, size=4)
+    write_files_csv(out / "yandex/files.csv", [a, B, C, NEW])
+    write_matches(out / "photos", [Match(a, "uncertain", "ra", "UA"), Match(B, "uncertain", "rb", "UB"),
+                                   Match(C, "uncertain", "rc", "UC"), Match(NEW, "new", "")])
+
+
 def test_exact_copy_is_settled_as_duplicate(out, tmp_path):
     original = tmp_path / "original.jpg"
     original.write_bytes(b"aaaa")
-    file = make_yfile(path="Фотокамера/Пляж/a.jpg", md5=MD5_OF_AAAA_BYTES, size=4)
-    write_files_csv(out / "yandex/files.csv", [file, B, C, NEW])
+    match_a_by_its_bytes(out)
     rows = review.load_rows(out, FakeLib({"UA": lib_item("UA", original=original)}))
     assert review.settle_exact_copies(out, rows) == 1
     assert read_decisions(out) == {A.key: "duplicate"}
@@ -149,8 +186,7 @@ def test_same_size_with_other_contents_is_not_settled(out, tmp_path):
 def test_settling_keeps_the_users_own_decision(out, tmp_path):
     original = tmp_path / "original.jpg"
     original.write_bytes(b"aaaa")
-    file = make_yfile(path="Фотокамера/Пляж/a.jpg", md5=MD5_OF_AAAA_BYTES, size=4)
-    write_files_csv(out / "yandex/files.csv", [file, B, C, NEW])
+    match_a_by_its_bytes(out)
     write_decisions(out, {A.key: "import", B.key: "duplicate"})
     rows = review.load_rows(out, FakeLib({"UA": lib_item("UA", original=original)}))
     assert review.settle_exact_copies(out, rows) == 0
@@ -398,8 +434,7 @@ def test_run_review_warns_when_no_preview_arrived(out, capsys):
 def test_run_review_opens_the_page_and_settles_copies_first(out, tmp_path, capsys):
     original = tmp_path / "original.jpg"
     original.write_bytes(b"aaaa")
-    file = make_yfile(path="Фотокамера/Пляж/a.jpg", md5=MD5_OF_AAAA_BYTES, size=4)
-    write_files_csv(out / "yandex/files.csv", [file, B, C, NEW])
+    match_a_by_its_bytes(out)
     opened = []
     rc = review.run_review(out, FakeClient(), FakeLib({"UA": lib_item("UA", original=original)}),
                            serve=lambda httpd: None, open_page=opened.append)

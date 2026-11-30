@@ -132,7 +132,9 @@ steps, a report to review between them, and nothing changed until you ask.
 6. **Review.** `./ydisk review` opens a page on your Mac that shows each uncertain file next
    to the library item it may be, most alike first. It leaves out files ydisk already brought
    into Photos, such as a video imported as an MP4 copy, which `match` finds smaller than the
-   file on Yandex; one changed on Yandex since is shown again. Press `D` if your library already has
+   file on Yandex, and files you left on Yandex Disk with `./ydisk ignore`. A file changed on
+   Yandex since the last `match` waits for the next one, so that you decide about its new
+   version; then it is shown again, even one already in Photos. Press `D` if your library already has
    it, `I` to import it, or check a whole screen and press `Shift`+`D`, which leaves out pairs
    that could not be compared or aren't fully in view, including any partly under the bar at
    the top. A file missing from your library can only be imported. Files

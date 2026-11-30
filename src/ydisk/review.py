@@ -18,9 +18,9 @@ from PIL import Image
 
 from ydisk.inventory import YFile, read_files_csv
 from ydisk.library import ReviewItem
-from ydisk.matching import REVIEWED_STATUS, ReviewFileError, read_decisions, uncertain_rows, write_decisions
+from ydisk.matching import REVIEWED_STATUS, ReviewFileError, read_decisions, write_decisions
 from ydisk.parallel import run_parallel
-from ydisk.report import awaits_review
+from ydisk.report import review_rows
 from ydisk.state import Ledger
 from ydisk.yandex import YandexError
 
@@ -44,15 +44,14 @@ class Pair:
 
 
 def load_rows(out: Path, lib) -> list[Row]:
-    """The uncertain files Photos lacks (see report.awaits_review), decided or not, so a decision can be
-    changed. A decision about one left out stays in the review file."""
-    ledger = Ledger(out / "state.csv")
-    matches = [m for m in uncertain_rows(out) if awaits_review(m, ledger)]
+    """The uncertain files to review now (see report.review_rows). A decision about one left out stays in
+    the review file."""
+    matches, _ = review_rows(out, Ledger(out / "state.csv"))
     if not matches:
         return []
     files = {f.key: f for f in read_files_csv(out / "yandex/files.csv")}
     items = lib.review_items([m["lib_uuid"] for m in matches])
-    return [Row(files[m["key"]], m["reason"], items.get(m["lib_uuid"])) for m in matches if m["key"] in files]
+    return [Row(files[m["key"]], m["reason"], items.get(m["lib_uuid"])) for m in matches]
 
 
 def _same_bytes(file: YFile, original: Path) -> bool:
@@ -312,8 +311,12 @@ def _serve(httpd: ReviewServer) -> None:
 
 
 def run_review(out: Path, client, lib, serve=_serve, open_page=webbrowser.open) -> int:
+    _, changed = review_rows(out, Ledger(out / "state.csv"))
+    if changed:
+        print(f"{len(changed)} files to review changed on Yandex Disk since the last match. Run ./ydisk match, "
+              f"then ./ydisk review again to see them.")
     if not (rows := load_rows(out, lib)):
-        print("Nothing to review: no file is uncertain.")
+        print("Nothing else to review." if changed else "Nothing to review: no file is uncertain.")
         return 0
     settled = settle_exact_copies(out, rows)
     if settled:

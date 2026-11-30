@@ -52,6 +52,20 @@ def awaits_review(row: dict, ledger: Ledger) -> bool:
     return row["status"] in REVIEW_STATUSES and not ledger.in_photos(row["key"])
 
 
+def review_rows(out: Path, ledger: Ledger) -> tuple[list[dict], list[dict]]:
+    """The last match's rows of listed files that wait for review (see awaits_review), decided or not, so a
+    decision can be changed, but not those left on Yandex by choice: the end message doesn't count them
+    either. Split into the rows review shows, and those of files changed on Yandex since that match, which
+    wait for the next one: a decision would be about the old version, and it drops it (see read_decisions)."""
+    listed = {f.key: f for f in _listed(out)}
+    chosen = ignored(out)
+    shown, changed = [], []
+    for row in uncertain_rows(out):
+        if (f := listed.get(row["key"])) and row["key"] not in chosen and awaits_review(row, ledger):
+            (changed if _changed_since_match(row, f) else shown).append(row)
+    return shown, changed
+
+
 def review_counts(rows: dict[str, dict], ledger: Ledger) -> Counter:
     """The rows that wait for review (see awaits_review), by status."""
     return Counter(row["status"] for row in rows.values() if awaits_review(row, ledger))
