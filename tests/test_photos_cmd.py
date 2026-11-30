@@ -255,23 +255,26 @@ def test_import_not_found_does_not_blame_the_photos_setting(out, capsys):
     assert "Copy items" not in capsys.readouterr().out
 
 
-def test_import_photos_only_links_to_is_failed_and_explained_once(out, monkeypatch, capsys):
-    # With "Copy items to the Photos library" off, Photos keeps a link to the download, deleted after the batch
+def test_import_photos_only_links_to_stops_the_run_and_is_explained_once(out, monkeypatch, capsys):
+    # With "Copy items to the Photos library" off, Photos keeps a link to the download, deleted after the batch.
+    # The setting holds for every file: each later import would leave one more item without its file
     import ydisk.photos_cmd as photos_cmd
     monkeypatch.setattr(photos_cmd, "IMPORT_CHUNK", 1)
-    _, _, lib, ledger = go(out, lib=FakeLib(referenced={"a.jpg", "b.jpg"}))
+    rc, _, lib, ledger = go(out, lib=FakeLib(referenced={"a.jpg", "b.jpg"}))
+    assert rc == 1 and lib.import_calls == [["a.jpg"]]
     assert ledger.status(A.key) == "failed" and not ledger.done(A.key) and not ledger.done(B.key)
     assert ledger.detail(A.key) == "Photos only links to the download instead of storing a copy"
     assert lib.album_calls == []
-    printed = capsys.readouterr().out
-    assert printed.count("Copy items to the Photos library") == 1 and "Photos did not store 2 files" in printed
+    printed = capsys.readouterr()
+    assert printed.out.count("Copy items to the Photos library") == 1 and "Photos did not store 1 files" in printed.out
+    assert "Stopped" in printed.err
 
 
-def test_import_photos_only_links_to_is_explained_when_the_run_stops_after_it(out, monkeypatch, capsys):
-    import ydisk.photos_cmd as photos_cmd
-    monkeypatch.setattr(photos_cmd, "IMPORT_CHUNK", 1)
-    rc, _, _, _ = go(out, lib=StopsImporting("b.jpg", referenced={"a.jpg"}))
-    assert rc == 130 and "Photos did not store 1 files" in capsys.readouterr().out
+def test_import_photos_only_links_to_in_the_second_pass_stops_the_run_too(with_pano, capsys):
+    undated = {"IMG_4072-IMG_4074.jpg"}  # the second pass imports it, after a.jpg
+    rc, _, lib, _ = go(with_pano, lib=FakeLib(undated=undated, referenced=undated))
+    assert rc == 1 and lib.import_calls == [["a.jpg"], ["IMG_4072-IMG_4074.jpg"]]
+    assert "Stopped" in capsys.readouterr().err
 
 
 class FindsTheLinkByNameAndSize(FakeLib):
@@ -300,6 +303,26 @@ def test_video_photos_only_linked_to_is_imported_once_photos_stores_copies(out):
     go(out, lib=FakeLib(referenced={"clip.mov"}))
     _, _, lib, ledger = go(out, lib=FindsTheLinkByNameAndSize())
     assert ledger.status(CLIP.key) == "imported" and lib.album_calls == [(["UUID-clip.mov"], None)]
+
+
+def test_video_found_as_a_duplicate_of_an_old_link_does_not_stop_the_run(out, monkeypatch):
+    # Photos stores copies now: only an earlier run's link, found by name and size, isn't stored
+    import ydisk.photos_cmd as photos_cmd
+    monkeypatch.setattr(photos_cmd, "IMPORT_CHUNK", 1)
+    write_files_csv(out / "yandex/files.csv", [CLIP, A])
+    write_matches(out / "photos", [Match(CLIP, "new", ""), Match(A, "new", "")])
+    rc, _, lib, ledger = go(out, lib=FindsTheLinkByNameAndSize())
+    assert rc == 0 and ledger.status(A.key) == "imported"
+    assert ledger.detail(CLIP.key) == "Photos only links to the download instead of storing a copy"
+
+
+def test_video_found_as_a_duplicate_of_a_link_is_explained_when_the_run_stops_after_it(out, monkeypatch, capsys):
+    import ydisk.photos_cmd as photos_cmd
+    monkeypatch.setattr(photos_cmd, "IMPORT_CHUNK", 1)
+    write_files_csv(out / "yandex/files.csv", [CLIP, A])
+    write_matches(out / "photos", [Match(CLIP, "new", ""), Match(A, "new", "")])
+    rc, _, _, _ = go(out, lib=StopsAfterAnOldLink("a.jpg"))
+    assert rc == 130 and "Photos did not store 1 files" in capsys.readouterr().out
 
 
 def test_video_found_as_a_duplicate_of_a_link_is_imported_on_the_next_run(out, capsys):
@@ -1045,6 +1068,10 @@ class StopsImporting(FakeLib):
         if any(p.name == self.name for p in paths):
             raise KeyboardInterrupt
         return super().import_files(paths, report, skip_dups=skip_dups)
+
+
+class StopsAfterAnOldLink(StopsImporting, FindsTheLinkByNameAndSize):
+    """Ctrl-C while Photos imports `name`, after osxphotos took a video for a duplicate of an earlier run's link."""
 
 
 def test_photo_without_a_date_a_stopped_import_left_in_photos_reaches_its_albums(with_pano):

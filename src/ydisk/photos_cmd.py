@@ -33,6 +33,11 @@ DELETED_BEFORE_FILING = "deleted in Photos before it was added to its albums; th
 CONVERSION_FAILED = "converting it to MP4 failed: "
 
 
+class PhotosOnlyLinks(RuntimeError):
+    """Photos kept only a link to a file it just imported: the setting holds for every file, so each later
+    import would leave one more item without its file in Photos."""
+
+
 def _own_capture(path: Path, f: YFile) -> datetime | None:
     """Naive local capture time from the name or Yandex's capture date, or from an AVI's IDIT chunk."""
     return f.shown_time or (avi_capture(path) if path.suffix.lower() == ".avi" else None)
@@ -100,7 +105,8 @@ def _record_identical(f: YFile, uuid: str, how: str, ran_before: bool, ledger: L
 
 def _import_chunk(out: Path, chunk: dict[Path, YFile], album: str | None, lib, ledger: Ledger,
                   attempt_fingerprints: dict[str, str], linked: set[str], *, skip_dups: bool) -> None:
-    """Adds to `linked` the keys of files Photos only links to (see LINKED_ONLY)."""
+    """Adds to `linked` the keys of files Photos only links to (see LINKED_ONLY), and raises PhotosOnlyLinks
+    if one of them was imported just now."""
     report = out / "photos/reports" / f"batch-{datetime.now():%Y%m%d-%H%M%S-%f}.json"
     report.parent.mkdir(parents=True, exist_ok=True)
     ran_before = {f.key for f in chunk.values() if _import_may_have_run(f.key, ledger)}
@@ -139,6 +145,9 @@ def _import_chunk(out: Path, chunk: dict[Path, YFile], album: str | None, lib, l
         lib.add_to_albums([uuid for _, uuid in imported], album)
         for key, uuid in imported:
             ledger.record(key, "imported", uuid)
+    # osxphotos's duplicate may be a link an earlier run left; a new import as a link shows the setting is off now
+    if any(r.status == "imported" and r.uuid in links for r in results.values()):
+        raise PhotosOnlyLinks("Stopped: Photos would only link to the other files too.")
 
 
 def _matches(out: Path, files: list[YFile] | None = None) -> list[dict]:
@@ -284,7 +293,8 @@ def _import_batch(out: Path, downloaded: dict[Path, YFile], lib, fingerprints: d
                 attempt_fingerprints[f.key] = fingerprint
     placed = _placed_in_this_macs_zone([pair for pairs in groups.values() for pair in pairs], lib, zones)
     try:
-        # Once Photos stops answering it refuses every later chunk, so stop the run instead (RuntimeError)
+        # Once Photos stops answering it refuses every later chunk, so stop the run instead (RuntimeError).
+        # The same when it only links to the files it imports (PhotosOnlyLinks)
         for (album, skip_dups), to_import in groups.items():
             for start in range(0, len(to_import), IMPORT_CHUNK):
                 lib.open_photos()
@@ -464,7 +474,7 @@ def run_photos(out: Path, apply: bool, client, lib, ledger: Ledger, limit: int |
         except KeyboardInterrupt:
             print("Stopped. Run again to continue.")
             rc = 130
-        except RuntimeError as e:  # Photos not answering
+        except RuntimeError as e:  # Photos not answering, or only linking to imports (PhotosOnlyLinks)
             print(e, file=sys.stderr)
             rc = 1
     print(end_of_run(out, ledger))
