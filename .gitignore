@@ -1,0 +1,10 @@
+out/
+.venv/
+__pycache__/
+.pytest_cache/
+.superpowers/
+docs/superpowers/
+.env
+.env.*
+osxphotos_crash.log
+.DS_Store

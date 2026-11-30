@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Runs the ydisk command inside the project's uv environment.
+set -euo pipefail
+exec uv run --quiet --project "$(cd "$(dirname "$0")" && pwd)" ydisk "$@"

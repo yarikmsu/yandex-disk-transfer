@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review uncertain files</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f4f4f2; --panel: #fff; --text: #1d1d1b; --muted: #65655f; --line: #d9d9d3;
+  --accent: #1f5fbf; --dup: #2c6e49; --imp: #b4540a; --shade: rgba(0,0,0,.82);
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #161615; --panel: #232321; --text: #ecece8; --muted: #a5a59e; --line: #3a3a37;
+          --accent: #7cabf2; --dup: #6fc597; --imp: #eb9a56; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; }
+header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
+         padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+header strong { font-size: 15px; }
+.counts { color: var(--muted); font-variant-numeric: tabular-nums; }
+.spacer { flex: 1; }
+.keys { padding: 6px 16px; color: var(--muted); font-size: 12px; }
+kbd { padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); font: 11px ui-monospace, Menlo, monospace; }
+button, select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+button:disabled { opacity: .45; cursor: default; }
+main { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 370px), 1fr)); gap: 12px; padding: 4px 16px 20px; }
+.card { background: var(--panel); border: 2px solid var(--line); border-radius: 8px; padding: 8px; min-width: 0; }
+.card.focus { border-color: var(--accent); }
+.card.duplicate { border-color: var(--dup); }
+.card.import { border-color: var(--imp); }
+.card.focus.duplicate, .card.focus.import { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sides { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.side { min-width: 0; }
+.side h3 { margin: 0 0 3px; font-size: 11px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--muted); }
+.pic { display: flex; align-items: center; justify-content: center; height: 170px; background: var(--bg); border-radius: 4px; overflow: hidden; cursor: zoom-in; }
+.pic img { max-width: 100%; max-height: 100%; }
+.pic.none { color: var(--muted); font-size: 12px; text-align: center; padding: 8px; cursor: default; }
+.meta { margin-top: 3px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.meta div { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.meta b { color: var(--text); font-weight: 500; }
+.foot { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.likeness { font-size: 12px; color: var(--muted); }
+.larger { color: var(--imp); }
+.foot .right { margin-left: auto; display: flex; gap: 6px; }
+.btn-dup[aria-pressed=true] { background: var(--dup); color: var(--panel); border-color: var(--dup); }
+.btn-imp[aria-pressed=true] { background: var(--imp); color: var(--panel); border-color: var(--imp); }
+.link { font-size: 12px; color: var(--accent); background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
+.done, .error { padding: 40px 16px; text-align: center; color: var(--muted); }
+.error { color: var(--imp); }
+#message { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 32px); padding: 8px 14px; border-radius: 6px; background: var(--text); color: var(--bg); display: none; z-index: 4; }
+#zoom { position: fixed; inset: 0; z-index: 3; display: none; grid-template-columns: 1fr 1fr; gap: 8px; padding: 16px; background: var(--shade); cursor: zoom-out; }
+#zoom.open { display: grid; }
+#zoom img { width: 100%; height: 100%; object-fit: contain; min-width: 0; min-height: 0; }
+@media (max-width: 500px) { .pic { height: 150px; } }
+</style>
+</head>
+<body>
+<header>
+  <strong>Review uncertain files</strong>
+  <span class="counts" id="counts"></span>
+  <span class="spacer"></span>
+  <label>Show <select id="filter">
+    <option value="">Undecided</option><option value="duplicate">Duplicate</option>
+    <option value="import">Import</option><option value="all">All</option>
+  </select></label>
+  <button id="prev">← Previous</button>
+  <span class="counts" id="pageNo"></span>
+  <button id="next">Next →</button>
+</header>
+<div class="keys">
+  <kbd>D</kbd> duplicate · <kbd>I</kbd> import · <kbd>U</kbd> undo · <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> move ·
+  <kbd>Z</kbd> enlarge · <kbd>O</kbd> open in Photos · <kbd>N</kbd><kbd>P</kbd> next or previous screen ·
+  <button id="allDup">Mark undecided on this screen as duplicate (<kbd>Shift</kbd>+<kbd>D</kbd>)</button>
+</div>
+<main id="cards"></main>
+<div id="zoom"></div>
+<div id="message" role="status"></div>
+<script>
+const MOST_ROWS = 6;
+const LABELS = [[4, "look the same"], [12, "look alike"], [24, "may differ"], [64, "look different"]];
+let rows = [], view = [], start = 0, pageSize = 1, focus = 0;
+const $ = id => document.getElementById(id);
+
+function make(tag, props = {}, ...children) {
+  const el = Object.assign(document.createElement(tag), props);
+  el.append(...children);
+  return el;
+}
+const megabytes = bytes => (bytes / 1e6).toFixed(bytes < 1e6 ? 2 : 1) + " MB";
+const likeness = d => d === null ? "not compared" : LABELS.find(([limit]) => d <= limit)[1];
+const onPage = () => view.slice(start, start + pageSize);
+const hasNext = () => start + pageSize < view.length;
+// Marking a screen relies on how alike the pictures look, so it leaves out pairs not compared
+const canMarkInBulk = r => !r.decision && r.distance !== null;
+
+function say(text) {
+  const box = $("message");
+  box.textContent = text;
+  box.style.display = "block";
+  clearTimeout(say.timer);
+  say.timer = setTimeout(() => box.style.display = "none", 5000);
+}
+
+async function answerOf(response) {
+  const answer = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(answer.error || `HTTP ${response.status}`);
+  return answer;
+}
+
+async function post(path, body) {
+  return answerOf(await fetch(path, { method: "POST", body: JSON.stringify(body) }));
+}
+
+function picture(row, side, available, missing) {
+  if (!available) return make("div", { className: "pic none", textContent: missing });
+  const box = make("div", { className: "pic", title: "Enlarge" },
+    make("img", { src: `${side}/${row.n}`, alt: `${side === "yandex" ? "Yandex" : "Library"} picture of ${row.name}` }));
+  box.onclick = () => enlarge(row);
+  return box;
+}
+
+function line(text, strong = false) {
+  return make("div", { title: text }, strong ? make("b", { textContent: text }) : text);
+}
+
+function card(row, index) {
+  const lib = row.library;
+  const dup = make("button", { className: "btn-dup", textContent: "Duplicate", disabled: !lib });
+  const imp = make("button", { className: "btn-imp", textContent: "Import" });
+  dup.onclick = () => decide([row], row.decision === "duplicate" ? "" : "duplicate");
+  imp.onclick = () => decide([row], row.decision === "import" ? "" : "import");
+  dup.setAttribute("aria-pressed", row.decision === "duplicate");
+  imp.setAttribute("aria-pressed", row.decision === "import");
+  const show = make("button", { className: "link", textContent: "Open in Photos", disabled: !row.can_show });
+  show.onclick = () => showInPhotos(row);
+  const yandex = make("a", { className: "link", textContent: "Open on Yandex", href: row.yandex_url, target: "_blank", rel: "noreferrer" });
+  const el = make("article", { className: `card ${row.decision}${index === focus ? " focus" : ""}` },
+    make("div", { className: "sides" },
+      make("div", { className: "side" }, make("h3", { textContent: "Yandex" }),
+        picture(row, "yandex", row.has_preview, "No preview from Yandex"),
+        make("div", { className: "meta" }, line(row.name, true), line(`${row.shown} · ${megabytes(row.size)}`), line(row.folder))),
+      make("div", { className: "side" }, make("h3", { textContent: "Your library" }),
+        picture(row, "library", row.has_thumbnail, lib ? "No thumbnail on this Mac" : "No longer in your library"),
+        make("div", { className: "meta" }, ...(lib ? [line(lib.name, true), line(`${lib.shown} · ${megabytes(lib.size)}`)] : [])))),
+    make("div", { className: "foot" },
+      make("span", { className: "likeness", textContent: `${row.kind === "video" ? "Video · " : ""}${likeness(row.distance)}` }),
+      ...(lib && row.size > lib.size ? [make("span", { className: "likeness larger", textContent: "Yandex copy is larger" })] : []),
+      show, yandex, make("span", { className: "right" }, dup, imp)));
+  el.onclick = event => { if (event.target === el || !event.target.closest("button,a,.pic")) setFocus(index); };
+  return el;
+}
+
+function render() {
+  const cards = onPage();
+  focus = Math.min(focus, Math.max(0, cards.length - 1));
+  const left = rows.filter(r => !r.decision).length;
+  const count = d => rows.filter(r => r.decision === d).length;
+  $("counts").textContent = `${left} undecided · ${count("duplicate")} duplicate · ${count("import")} import`;
+  $("pageNo").textContent = view.length ? `Screen ${Math.ceil(start / pageSize) + 1} of ${Math.ceil(view.length / pageSize)}` : "";
+  $("prev").disabled = start === 0;
+  $("next").disabled = !hasNext();
+  $("allDup").disabled = !cards.some(canMarkInBulk);
+  $("cards").replaceChildren(...cards.map(card));
+  if (!cards.length) $("cards").replaceChildren(make("div", { className: "done", style: "grid-column: 1 / -1",
+    textContent: $("filter").value ? "No files here." : "Everything is decided. Press Ctrl-C in the terminal, then run ./ydisk photos --apply." }));
+}
+
+function setFocus(index) {
+  focus = index;
+  render();
+  document.querySelector(".card.focus")?.scrollIntoView({ block: "nearest" });
+}
+
+// A screen holds the pairs that fit in the window, measured on the current screen
+function fitScreen() {
+  scrollTo(0, 0);
+  pageSize = 1;
+  render();
+  const across = Math.round($("cards").offsetWidth / document.querySelector(".card, .done").offsetWidth) || 1;
+  for (let rowsShown = MOST_ROWS; rowsShown >= 1; rowsShown--) {
+    pageSize = across * rowsShown;
+    render();
+    const last = [...document.querySelectorAll(".card")].pop();
+    if (rowsShown === 1 || !last || last.getBoundingClientRect().bottom <= innerHeight) break;
+  }
+}
+
+function chooseView() {
+  const filter = $("filter").value;
+  view = rows.filter(r => filter === "all" || r.decision === filter);
+  start = 0;
+  focus = 0;
+  fitScreen();
+}
+
+function goTo(newStart, newFocus = 0) {
+  start = Math.max(0, Math.min(newStart, view.length - 1));
+  focus = newFocus;
+  render();
+  scrollTo(0, 0);
+}
+
+async function decide(targets, decision) {
+  const before = targets.map(r => r.decision);
+  targets.forEach(r => r.decision = decision);
+  render();
+  try {
+    await post("decide", { keys: targets.map(r => r.key), decision });
+  } catch (error) {
+    targets.forEach((r, i) => r.decision = before[i]);
+    render();
+    say(`Not saved: ${error.message}${error instanceof TypeError ? ". Is ./ydisk review still running?" : ""}`);
+  }
+}
+
+async function showInPhotos(row) {
+  say("Opening in Photos…");
+  try {
+    const answer = await post("show", { n: row.n });
+    if (!answer.shown) say(answer.error);
+  } catch (error) {
+    say(`Could not reach ./ydisk review (${error.message}).`);
+  }
+}
+
+function enlarge(row) {
+  const zoom = $("zoom");
+  zoom.replaceChildren();
+  if (row.has_preview) zoom.append(make("img", { src: `yandex/${row.n}`, alt: "Yandex picture" }));
+  if (row.has_thumbnail) zoom.append(make("img", { src: `library/${row.n}`, alt: "Library picture" }));
+  zoom.classList.add("open");
+}
+$("zoom").onclick = () => $("zoom").classList.remove("open");
+
+// Goes by what is in the window now: this screen can be taller than the one fitScreen measured.
+// The header stays at the top, so a card's top must be below it to be seen.
+function markRestAsDuplicate() {
+  const top = document.querySelector("header").getBoundingClientRect().bottom;
+  const seen = [...document.querySelectorAll(".card")].map(c => {
+    const box = c.getBoundingClientRect();
+    return box.top >= top && box.bottom <= innerHeight;
+  });
+  const onScreen = onPage().filter(canMarkInBulk);
+  const rest = onScreen.filter(r => seen[onPage().indexOf(r)]);
+  if (rest.length) decide(rest, "duplicate");
+  if (rest.length < onScreen.length) say(`Left out ${onScreen.length - rest.length} not fully in the window. Scroll to them to decide.`);
+}
+
+function move(step) {
+  const next = focus + step, count = onPage().length;
+  if (next >= 0 && next < count) setFocus(next);
+  else if (next >= count && hasNext()) goTo(start + pageSize);
+  else if (next < 0 && start > 0) goTo(start - pageSize, pageSize - 1);
+}
+
+function columns() {
+  const tops = [...document.querySelectorAll(".card")].map(c => c.offsetTop);
+  return Math.max(1, tops.filter(t => t === tops[0]).length);
+}
+
+function decideFocused(decision) {
+  const row = onPage()[focus];
+  if (!row) return;
+  if (decision === "duplicate" && !row.library) {
+    say("This file is not in your library, so it can't be a duplicate. Press I to import it.");
+    return;
+  }
+  decide([row], decision);
+  if (decision) move(1);
+}
+
+// On a Cyrillic layout event.key is a Cyrillic letter, so go by where the key is on the keyboard
+const letterOf = event => /^[a-z]$/i.test(event.key) ? event.key.toLowerCase() : event.code.replace("Key", "").toLowerCase();
+
+document.addEventListener("keydown", event => {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.target.tagName === "SELECT") return;
+  // A held key may only keep moving: a held D would mark pairs nobody has looked at
+  if (event.repeat && !event.key.startsWith("Arrow")) { event.preventDefault(); return; }
+  const zoomOpen = $("zoom").classList.contains("open");
+  if (zoomOpen) { $("zoom").classList.remove("open"); event.preventDefault(); return; }
+  const row = onPage()[focus];
+  const key = event.key, letter = letterOf(event);
+  if (letter === "d" && event.shiftKey) markRestAsDuplicate();
+  else if (letter === "d") decideFocused("duplicate");
+  else if (letter === "i") decideFocused("import");
+  else if (letter === "u") decideFocused("");
+  else if (letter === "z" && row) enlarge(row);
+  else if (letter === "o" && row) showInPhotos(row);
+  else if (letter === "n" && hasNext()) goTo(start + pageSize);
+  else if (letter === "p" && start > 0) goTo(start - pageSize);
+  else if (key === "ArrowRight") move(1);
+  else if (key === "ArrowLeft") move(-1);
+  else if (key === "ArrowDown") move(columns());
+  else if (key === "ArrowUp") move(-columns());
+  else return;
+  event.preventDefault();
+});
+$("filter").onchange = () => { chooseView(); $("filter").blur(); };
+$("prev").onclick = () => goTo(start - pageSize);
+$("next").onclick = () => goTo(start + pageSize);
+addEventListener("resize", () => { clearTimeout(fitScreen.timer); fitScreen.timer = setTimeout(fitScreen, 200); });
+$("allDup").onclick = markRestAsDuplicate;
+
+fetch("rows").then(answerOf).then(data => { rows = data; chooseView(); })
+  .catch(error => $("cards").replaceChildren(make("div", { className: "error", textContent: `Could not load the list: ${error.message}` })));
+</script>
+</body>
+</html>
