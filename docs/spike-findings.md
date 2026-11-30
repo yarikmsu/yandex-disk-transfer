@@ -17,9 +17,11 @@ library. These facts shaped the code; recheck them if Yandex changes its API.
 ## Unlimited uploads (`photounlim:`)
 
 - `GET /v1/disk` reports `photounlim_size`, but
-  `/resources?path=photounlim:/` answers `400 DiskAreaDoesNotExistsError`.
-  WebDAV does not expose it either, and during the incident the web UI's
-  Photo section showed nothing at all.
+  `/resources?path=photounlim:/` answers `400 DiskAreaDoesNotExistsError`,
+  and `/resources/files` and `/resources/last-uploaded` list only `disk:`
+  files (rechecked in November 2026). During the incident the web UI's
+  Photo section showed nothing at all. Another project's notes say WebDAV
+  doesn't expose it either; that wasn't tried here.
 - The only documented way out is moving the files into a normal folder,
   which counts against the storage quota. The tool does not handle this area.
 

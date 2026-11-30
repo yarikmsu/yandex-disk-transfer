@@ -227,14 +227,19 @@ the Mac comes back onto it first, so it needs room as a download does.
 ## Unlimited photo uploads (Безлимит)
 
 Photos uploaded under Yandex's unlimited photo plan live in a separate area that the
-Yandex API does not expose (`photounlim:` answers `DiskAreaDoesNotExistsError`), and
-WebDAV doesn't either. `./ydisk check` shows how much you have there. To bring them over:
+Yandex API does not expose: `photounlim:` answers `DiskAreaDoesNotExistsError`, and the
+API's list of all files leaves them out. `./ydisk check` shows how much you have there.
+While that area isn't empty, don't delete the Yandex account, even when ydisk says
+everything listed is in iCloud. To bring them over:
 
 1. Get enough Yandex storage for them (Yandex 360 sometimes offers a first month cheaply).
-2. In the Yandex Disk website, open Фото → ⋯ → «Безлимит», select photos (up to 500 at a
-   time) and move them into a normal folder, for example `Фотокамера/Безлимит`.
-3. Run `./ydisk list`, `./ydisk match --icloud-free <free space now>` and
-   `./ydisk photos --apply` again. Files already imported are recognised and skipped.
+2. Move them into a normal folder, for example `Фотокамера/Безлимит` (new photos from it
+   then go into album **Безлимит**, as in step 7 above). Guides by other users say the
+   Yandex Disk website does it: Фото → ⋯ → «Безлимит», select photos (up to 500 at a
+   time), move. This step hasn't been tried with ydisk.
+3. Run `./ydisk list` and `./ydisk match --icloud-free <free space now>`. `match` changes
+   nothing: it shows how many of the moved photos iCloud Photos already has. Then
+   `./ydisk photos --apply` imports only the rest, and unsure ones wait for `./ydisk review`.
 
 ## Several Yandex accounts
 
