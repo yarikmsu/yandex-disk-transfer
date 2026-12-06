@@ -13,7 +13,7 @@ iCloud Drive is overwritten. Each step writes CSV reports to `out/` and does a d
 until you add `--apply`.
 
 The project follows the layout of
-[yandex-to-apple-music](https://github.com/yarikmsu/yandex-to-apple-music): small
+[yandex-music-transfer](https://github.com/yarikmsu/yandex-music-transfer): small
 steps, a report to review between them, and nothing changed until you ask.
 
 ## Why it works this way
