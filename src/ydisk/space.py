@@ -86,9 +86,11 @@ def icloud_refusal(summary: dict) -> str | None:
     return None
 
 
-def space_stop_message(free: int, left: int | None = None) -> str:
+def space_stop_message(free: int | None, left: int | None = None) -> str:
+    """`free` is None when the disk couldn't be measured, e.g. one unplugged since."""
     what = "the next batch" if left is None else f"{left} files"
+    measured = "" if free is None else f"{human(free)} free, "
     return (
-        f"Not enough free disk space for {what} ({human(free)} free, "
+        f"Not enough free disk space for {what} ({measured}"
         f"{human(SAFETY_MARGIN)} kept in reserve). Free up space on this Mac, then run this again."
     )

@@ -1,7 +1,7 @@
 import pytest
 
 from conftest import make_yfile
-from ydisk.space import GB, fits_icloud, human, next_batch, parse_size
+from ydisk.space import GB, fits_icloud, human, next_batch, parse_size, space_stop_message
 
 
 def test_parse_size():
@@ -75,3 +75,9 @@ def test_next_batch_passes_over_a_file_with_no_room_even_alone():
     big = make_yfile(size=30 * GB, kind="video", path="Фотокамера/big.mov", md5="big")
     small = [make_yfile(size=GB, md5=str(i), path=f"Фотокамера/{i}.jpg") for i in range(3)]
     assert next_batch([big, *small], free=50 * GB) == small
+
+
+def test_the_no_room_note_leaves_out_a_free_amount_it_could_not_measure():
+    # A disk unplugged since can't be measured, and a made-up amount would mislead
+    assert space_stop_message(None, 2) == ("Not enough free disk space for 2 files (15.0 GB kept in reserve). "
+                                           "Free up space on this Mac, then run this again.")

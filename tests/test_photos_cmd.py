@@ -16,6 +16,7 @@ from ydisk.inventory import use_camera_folders, use_given_dates, write_files_csv
 from ydisk.library import ImportResult, LibItem, Taken, import_files
 from ydisk.matching import Match, write_decisions, write_matches
 from ydisk.photos_cmd import run_photos
+from ydisk.report import end_of_run
 from ydisk.space import GB
 from ydisk.state import Ledger
 from ydisk.yandex import ChecksumError
@@ -1254,6 +1255,45 @@ def test_a_run_short_of_disk_space_says_so_once(out, capsys):
     go(out, lib=FakeLib(undated={"pano.tif"}), disk_free=lambda p: (100 * GB, 50 * GB))
     printed = capsys.readouterr().out
     assert printed.count("Not enough free disk space") == 1 and "for 2 files" in printed
+
+
+class UnpluggedDisk:
+    """Disks with 50 GB free that are gone after `answers` answers, as if unplugged near the end of the run."""
+
+    def __init__(self, answers):
+        self.answers, self.asked_after_gone = answers, 0
+
+    def __call__(self, path):
+        if self.answers == 0:
+            self.asked_after_gone += 1
+            raise FileNotFoundError(2, "No such file or directory", str(path))
+        self.answers -= 1
+        return 100 * GB, 50 * GB
+
+
+@pytest.mark.parametrize("photos, said, exit_code", [
+    (StopsAnswering, "Photos is not answering", 1),
+    (lambda: StopsInsideImport(KeyboardInterrupt()), "Stopped. Run again to continue.", 130)])
+def test_a_disk_gone_by_the_end_does_not_hide_why_the_run_stopped(out, photos, said, exit_code, capsys):
+    # Measuring again for the note on files with no room can fail too, on a disk unplugged or failing by
+    # then: that error must not replace the one that stopped the run
+    write_files_csv(out / "yandex/files.csv", [BIG, A])
+    write_matches(out / "photos", [Match(BIG, "new", ""), Match(A, "new", "")])
+    disk = UnpluggedDisk(answers=2)  # both disks, once, for the batch that stops the run
+    rc, _, _, _ = go(out, lib=photos(), disk_free=disk)
+    captured = capsys.readouterr()
+    assert rc == exit_code and said in captured.out + captured.err and disk.asked_after_gone
+    assert "Not enough free disk space for 1 files" in captured.out and " free, " not in captured.out
+
+
+def test_a_disk_gone_by_the_end_still_ends_with_the_end_message(out, capsys):
+    write_files_csv(out / "yandex/files.csv", [BIG, A])
+    write_matches(out / "photos", [Match(BIG, "new", ""), Match(A, "new", "")])
+    disk = UnpluggedDisk(answers=4)  # both disks, twice: the batch with A, then none for the video
+    rc, _, _, ledger = go(out, disk_free=disk)
+    printed = capsys.readouterr().out
+    assert rc == 0 and ledger.status(A.key) == "imported" and disk.asked_after_gone and " free, " not in printed
+    assert "Not enough free disk space for 1 files" in printed and printed.endswith(end_of_run(out, ledger) + "\n")
 
 
 def test_a_failed_download_after_a_failed_import_shows_its_reason_and_keeps_the_trace(out):

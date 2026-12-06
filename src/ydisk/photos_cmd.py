@@ -449,7 +449,11 @@ def _import_all(out: Path, pending: list[YFile], client, lib, ledger: Ledger, li
         if linked:
             print(LINKED_NOTE.format(len(linked)))
         if no_room:
-            print(space.space_stop_message(space.least_free(disk_free, out, lib.library_path()), len(no_room)))
+            try:  # a disk gone since, e.g. unplugged, must not hide why the run stopped
+                free = space.least_free(disk_free, out, lib.library_path())
+            except OSError:
+                free = None
+            print(space.space_stop_message(free, len(no_room)))
 
 
 def run_photos(out: Path, apply: bool, client, lib, ledger: Ledger, limit: int | None = None,
