@@ -1,6 +1,9 @@
+import resource
 from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+import pytest
 
 from ydisk import zone
 from ydisk.library import LibItem
@@ -42,6 +45,29 @@ def test_nothing_is_reported_once_every_photo_is_moved(tmp_path):
     zone.report(tmp_path)
     zone.forget_fixed(tmp_path, [_item("UUID-a", 4 * 3600)])
     assert zone.report(tmp_path) == [] and not (tmp_path / "photos/zone+0400.txt").exists()
+
+
+def test_a_zone_list_cut_off_by_a_full_disk_is_not_left_behind(tmp_path):
+    # osxphotos takes an empty list as the whole library, and a cut-off one moves only some photos
+    zone.remember(tmp_path, {"disk:a.jpg": ("11111111-1111-4111-8111-111111111111", 4 * 3600),
+                             "disk:b.jpg": ("22222222-2222-4222-8222-222222222222", 4 * 3600)})
+    # A file size limit stops the write part way through the second line, as a full disk would (Python
+    # ignores the signal it sends, so the write fails with an error instead)
+    limits = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (40, limits[1]))
+    try:
+        with pytest.raises(OSError):
+            zone.report(tmp_path)
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, limits)
+    assert sorted(path.name for path in (tmp_path / "photos").iterdir()) == ["zones-to-fix.csv"]
+
+
+def test_an_empty_uuid_list_is_never_written(tmp_path):
+    # osxphotos would take it for every photo in the library
+    with pytest.raises(ValueError):
+        zone._write_uuids(tmp_path / "zone+0400.txt", [])
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_previous_report_publishes_the_uuid_list_atomically(tmp_path, monkeypatch):

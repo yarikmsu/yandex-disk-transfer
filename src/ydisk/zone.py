@@ -14,7 +14,6 @@ import os
 import shlex
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import Iterable
 from zoneinfo import ZoneInfo
 
@@ -74,6 +73,22 @@ def _zone_file(out: Path, offset: int) -> Path:
     return out / f"photos/zone{offset_text(offset).replace(':', '')}.txt"
 
 
+def _write_uuids(path: Path, uuids: Iterable[str]) -> None:
+    """Writes a UUID list for osxphotos timewarp whole or not at all: osxphotos takes an empty list as the
+    entire library, and a cut-off one moves only some of the photos."""
+    if not (uuids := list(uuids)):
+        raise ValueError(f"no UUIDs to write to {path}")
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        with tmp.open("w", encoding="utf-8") as f:
+            f.writelines(f"{uuid}\n" for uuid in uuids)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def report(out: Path) -> list[str]:
     """Writes the UUIDs of each zone's photos to a file of their own, and says how to move them; nothing
     once none is left. A zone's file is removed once none of its photos is left."""
@@ -90,7 +105,7 @@ def report(out: Path) -> list[str]:
              f"folder (osxphotos changes Photos' database directly):"]
     for offset, uuids in sorted(by_zone.items()):
         path = _zone_file(out, offset)
-        path.write_text("".join(f"{uuid}\n" for uuid in sorted(uuids)), encoding="utf-8")
+        _write_uuids(path, sorted(uuids))
         lines.append(f"  uv run osxphotos timewarp --uuid-from-file {path} --timezone {offset_text(offset)} "
                      f"--match-time")
     return lines
@@ -123,12 +138,7 @@ def report_previous(out: Path, imported: dict[str, str], library: Iterable[LibIt
         writer = csv.writer(stream)
         writer.writerow(["key", "uuid", "shown_time", "current_offset", "target_offset"])
         writer.writerows(rows)
-    # osxphotos treats an empty UUID list as a request for the entire library.
-    with NamedTemporaryFile("w", dir=directory, encoding="utf-8", delete_on_close=False) as uuids:
-        uuids.writelines(f"{uuid}\n" for uuid in dict.fromkeys(row[1] for row in rows))
-        uuids.flush()
-        os.fsync(uuids.fileno())
-        os.replace(uuids.name, uuid_path)
+    _write_uuids(uuid_path, dict.fromkeys(row[1] for row in rows))
     command = shlex.join(["uv", "run", "osxphotos", "timewarp", "--uuid-from-file", str(uuid_path),
                           "--timezone", target.key, "--match-time"])
     return [f"Review {len(rows)} previously imported photos in {csv_path}. Back up your Photos library "
