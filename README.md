@@ -393,4 +393,5 @@ The decisions live in small modules, each with its own tests in `tests/`:
 | `photos_cmd.py`, `drive_cmd.py` | The two commands that change things |
 | `cli.py` | The commands and their options |
 
-Run the tests with `uv run pytest`.
+Run the tests with `uv run pytest`. GitHub Actions also runs them on a macOS runner for every
+pull request and every push to `main` (`.github/workflows/tests.yml`).
