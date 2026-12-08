@@ -512,7 +512,8 @@ def build_parser() -> argparse.ArgumentParser:
                             "give each Yandex account its own. Remembered for later runs")
     drive.set_defaults(func=cmd_drive)
     sub.add_parser("status", help="what is done, what is left").set_defaults(func=cmd_status)
-    zones = sub.add_parser("photo-zones", help="report time-zone candidates among previously imported photos")
+    zones = sub.add_parser("photo-zones", help="list photos ydisk imported, with no location, that Photos shows "
+                                               "at this Mac's offset on the given days")
     zones.add_argument("--from", dest="start", type=calendar_date.fromisoformat, metavar="YYYY-MM-DD", required=True)
     zones.add_argument("--through", dest="end", type=calendar_date.fromisoformat, metavar="YYYY-MM-DD", required=True)
     zones.add_argument("--timezone", required=True, help="IANA time zone, for example Europe/Moscow")

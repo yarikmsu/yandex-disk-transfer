@@ -93,3 +93,35 @@ def test_previous_report_publishes_the_uuid_list_atomically(tmp_path, monkeypatc
     zone.report_previous(tmp_path, {"disk:b.jpg": second.uuid}, [second], day, day, target)
     assert updates == [second.uuid + "\n"]
     assert published.read_text() == second.uuid + "\n"
+
+
+def test_previous_report_says_which_photos_it_looked_for(tmp_path, monkeypatch):
+    tokyo = 9 * 3600
+    monkeypatch.setattr(zone, "mac_offset", lambda when: tokyo)
+    day = date(2012, 11, 14)
+    photo, target = _item("11111111-1111-4111-8111-111111111111", tokyo), ZoneInfo("Europe/Moscow")
+    found = zone.report_previous(tmp_path, {"disk:a.jpg": photo.uuid}, [photo], day, day, target)
+    none = zone.report_previous(tmp_path, {}, [photo], day, day, target)
+    for text in (found[0], none[0]):  # names the account: with --out, each one has a folder of its own
+        assert (f"ydisk imported from the account in {tmp_path}, with no location," in text
+                and "this Mac's offset, not Europe/Moscow's, from 2012-11-14 through 2012-11-14" in text)
+
+
+def test_previous_report_says_photo_for_one(tmp_path, monkeypatch):
+    tokyo = 9 * 3600
+    monkeypatch.setattr(zone, "mac_offset", lambda when: tokyo)
+    day = date(2012, 11, 14)
+    photo = _item("11111111-1111-4111-8111-111111111111", tokyo)
+    lines = zone.report_previous(tmp_path, {"disk:a.jpg": photo.uuid}, [photo], day, day, ZoneInfo("Europe/Moscow"))
+    assert lines[0].startswith("Found 1 photo ydisk imported")
+
+
+def test_previous_report_counts_photos_not_yandex_files(tmp_path, monkeypatch):
+    # identical files in two Yandex folders are one photo in Photos, and timewarp moves it once
+    tokyo = 9 * 3600
+    monkeypatch.setattr(zone, "mac_offset", lambda when: tokyo)
+    day = date(2012, 11, 14)
+    first, second = (_item(f"{n}1111111-1111-4111-8111-111111111111", tokyo) for n in (1, 2))
+    imported = {"disk:a.jpg": first.uuid, "disk:copy/a.jpg": first.uuid, "disk:b.jpg": second.uuid}
+    lines = zone.report_previous(tmp_path, imported, [first, second], day, day, ZoneInfo("Europe/Moscow"))
+    assert lines[0].startswith("Found 2 photos ydisk imported")

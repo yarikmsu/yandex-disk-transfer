@@ -126,20 +126,24 @@ def report_previous(out: Path, imported: dict[str, str], library: Iterable[LibIt
         if desired != item.offset:
             rows.append((key, uuid, shown.isoformat(sep=" "), offset_text(item.offset), offset_text(desired)))
 
+    which = (f"ydisk imported from the account in {out}, with no location, that Photos shows at this Mac's "
+             f"offset, not {target.key}'s, from {start} through {end}")
     directory = out / "photos/previous-zones"
     name = f"{start}-{end}-{target.key.replace('/', '_')}"
     csv_path, uuid_path = directory / f"{name}.csv", directory / f"{name}.txt"
     if not rows:
         uuid_path.unlink(missing_ok=True)
         csv_path.unlink(missing_ok=True)
-        return ["No previously imported photos match this date range and time-zone change."]
+        return [f"Found no photos {which}."]
     directory.mkdir(parents=True, exist_ok=True)
     with csv_path.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
         writer.writerow(["key", "uuid", "shown_time", "current_offset", "target_offset"])
         writer.writerows(rows)
-    _write_uuids(uuid_path, dict.fromkeys(row[1] for row in rows))
+    uuids = dict.fromkeys(row[1] for row in rows)  # identical files in two Yandex folders are one photo
+    _write_uuids(uuid_path, uuids)
     command = shlex.join(["uv", "run", "osxphotos", "timewarp", "--uuid-from-file", str(uuid_path),
                           "--timezone", target.key, "--match-time"])
-    return [f"Review {len(rows)} previously imported photos in {csv_path}. Back up your Photos library "
-            "before running this command to change their time zone while keeping the displayed time.", command]
+    photos = "photo" if len(uuids) == 1 else "photos"
+    return [f"Found {len(uuids)} {photos} {which}. Review them in {csv_path}. Back up your Photos library before "
+            "running this command to change their time zone while keeping the displayed time.", command]

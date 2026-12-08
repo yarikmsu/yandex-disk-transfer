@@ -548,6 +548,15 @@ def test_photo_zones_reports_previously_imported_unlocated_photos_in_the_date_ra
     assert "--timezone Europe/Moscow --match-time" in capsys.readouterr().out
 
 
+def test_photo_zones_help_says_which_photos_it_lists(capsys, monkeypatch):
+    monkeypatch.setenv("PYTHON_COLORS", "0")  # Python 3.14's argparse colors command names when FORCE_COLOR is set
+    with pytest.raises(SystemExit):
+        cli.main(["--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    assert ("photo-zones list photos ydisk imported, with no location, that Photos shows at this Mac's offset "
+            "on the given days") in text
+
+
 def test_status_counts_camera_folder_files_photos_cannot_take_as_icloud_drive_files(out, capsys):
     archive = make_yfile(path="Фотокамера/2007 Отпуск.rar", md5="r", size=70, kind="other", capture=None)
     write_files_csv(out / "yandex/files.csv", [archive])
