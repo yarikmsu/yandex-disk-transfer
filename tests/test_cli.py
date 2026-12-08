@@ -806,6 +806,16 @@ def test_status_ignores_ledger_rows_for_files_no_longer_listed(out, capsys):
     assert "failed" not in printed and "Everything listed is now in iCloud" in printed
 
 
+def test_status_does_not_count_an_uncertain_file_deleted_on_yandex_since_the_match(out, capsys):
+    # review shows only listed files, so counting it would send the user to a review with nothing in it
+    write_files_csv(out / "yandex/files.csv", [DOC])
+    write_matches(out / "photos", [Match(CAMERA_SAME, "uncertain", "why")])
+    Ledger(out / "state.csv").record(DOC.key, "copied")
+    assert run(out, "status") == 0
+    printed = capsys.readouterr().out
+    assert "uncertain" not in printed and "Everything listed is now in iCloud" in printed
+
+
 def test_match_counts_files_marked_import_as_needing_room(out, monkeypatch, capsys):
     write_files_csv(out / "yandex/files.csv", [CAMERA_NEW])
     monkeypatch.setattr(library, "load_library", lambda: [LibItem("L", CAMERA_NEW.capture, 1000, "F", "photo")])

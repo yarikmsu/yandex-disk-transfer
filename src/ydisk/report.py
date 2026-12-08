@@ -195,7 +195,8 @@ def end_of_run(out: Path, ledger: Ledger, not_uploaded: int | None = None, not_t
     chosen = ignored(out)
     left = left_by_choice(out, listed, rows, ledger)
     listed = [f for f in listed if f.key not in chosen]
-    rows = {key: row for key, row in rows.items() if key not in chosen}
+    keys = {f.key for f in listed}  # review shows listed files only, so a file deleted on Yandex isn't counted
+    rows = {key: row for key, row in rows.items() if key in keys}
     bring_over = _to_bring_over(listed, rows)
     return final_message(listed_counts(bring_over, rows, ledger), out / "photos/uncertain.csv",
                          out / "drive/conflicts.csv", pending_count(bring_over, ledger), unmatched_count(listed, rows),
